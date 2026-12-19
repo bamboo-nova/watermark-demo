@@ -1,0 +1,5 @@
+# watermark-demo を pyrefly のプロジェクトルートにする設定。
+# 親ディレクトリの pyproject.toml が拾われて兄弟モジュールの import が
+# missing-import になるのを防ぐ。
+project-includes = ["*.py"]
+search-path = ["."]

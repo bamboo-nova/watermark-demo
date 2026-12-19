@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>テキスト透かしの鍵共有・漏えいデモ(localhost 版)</title>
+<style>
+:root{
+  --paper:#f4f6f5; --card:#ffffff; --ink:#18211f; --mute:#5c6966; --line:#d5dcda;
+  --mark:#0c7a6b; --forge:#b5412a; --warn:#96690a;
+  --body:"Hiragino Sans","Yu Gothic","Noto Sans CJK JP","Noto Sans JP",sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){ :root{ color-scheme:dark;
+  --paper:#111716; --card:#19211f; --ink:#e6ecea; --mute:#9aa8a4; --line:#2e3a37; --mark:#45c2ae; --forge:#ef8a70; --warn:#dbb04a; } }
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.8}
+.page{max-width:1180px;margin:0 auto;padding:24px 18px 56px;display:flex;flex-direction:column;gap:20px}
+h1,h2,h3{margin:0;line-height:1.4;font-weight:700}
+h1{font-size:26px} h2{font-size:19px;display:flex;gap:10px;align-items:baseline}
+p{margin:0}
+button,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--mark);outline-offset:2px}
+.top p{color:var(--mute);margin-top:6px;max-width:42em}
+.note{font-size:13px;color:var(--mute);border-left:3px solid var(--line);padding-left:10px;margin-top:10px}
+.step{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px 20px;display:flex;flex-direction:column;gap:12px}
+.who{font-size:12px;font-weight:700;padding:1px 8px;border-radius:4px;border:1px solid currentColor;margin-left:auto;white-space:nowrap}
+.who.p{color:var(--mark)} .who.t{color:var(--forge)}
+.lead{color:var(--mute);font-size:15px;max-width:44em}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.btn{padding:8px 14px;border-radius:6px;border:1px solid var(--ink);background:var(--ink);color:var(--card);cursor:pointer;font-weight:600;font-size:15px}
+.btn.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+.btn.forge{background:var(--forge);border-color:var(--forge);color:#fff}
+.btn:hover{filter:brightness(1.12)} .btn:disabled{opacity:.45;cursor:not-allowed}
+textarea{width:100%;min-height:9.5em;border:1px solid var(--line);border-radius:8px;padding:12px 14px;background:var(--paper);line-height:1.9;resize:vertical}
+.text{border:1px solid var(--line);border-radius:8px;padding:12px 14px;background:var(--paper);line-height:2.1;min-height:3em}
+.text .tk{border-radius:3px;padding:2px 0}
+.cap{font-size:12px;color:var(--mute)}
+.result{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;align-items:center;min-height:30px}
+.pill{font-weight:700;font-size:14px;padding:4px 12px;border-radius:999px;border:1.5px solid currentColor;white-space:nowrap}
+.pill.yes{color:var(--mark)} .pill.no{color:var(--mute)} .pill.mid{color:var(--warn)} .pill.err{color:var(--forge)}
+.gauge{position:relative;height:26px}
+.gauge .track{position:absolute;left:0;right:0;top:10px;height:6px;border-radius:3px;background:var(--line)}
+.gauge .th{position:absolute;top:3px;height:20px;width:2px;background:var(--ink)}
+.gauge .dot{position:absolute;top:5px;width:16px;height:16px;border-radius:50%;margin-left:-8px;background:var(--mark);border:2px solid var(--card);transition:left .3s}
+.gauge .dot.low{background:var(--mute)}
+.stats{grid-column:1 / -1;font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
+.keybox{font-size:14px;padding:6px 12px;border-radius:6px;border:1px dashed var(--line);color:var(--mute);align-self:flex-start}
+.keybox.has{border-style:solid;border-color:var(--forge);color:var(--forge);font-weight:600}
+.alert{font-size:14px;font-weight:600;color:var(--forge);min-height:1.5em}
+.banner{display:none;background:var(--forge);color:#fff;padding:10px 14px;border-radius:8px;font-size:14px}
+.banner code{font-family:var(--mono)}
+ul{margin:0;padding-left:1.2em;font-size:15px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.col{border:1px solid var(--line);border-radius:8px;padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.col h3{font-size:16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.blk{font-size:13px;font-weight:700;color:var(--mute)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;align-self:flex-start}
+.seg label{padding:6px 14px;font-size:14px;cursor:pointer;background:transparent;border:none}
+.seg label + label{border-left:1px solid var(--line)}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg label.on{background:var(--ink);color:var(--card);font-weight:600}
+.sum{border-collapse:collapse;font-size:14px}
+.sum th,.sum td{border:1px solid var(--line);padding:6px 14px;text-align:center}
+.sum th{background:var(--paper);font-weight:600}
+.sum td.ok{color:var(--mark);font-weight:700}
+.sum td.ng{color:var(--forge);font-weight:700}
+@media (max-width:900px){.cols{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <h1>テキスト透かしの鍵共有・漏えいデモ(localhost 版)</h1>
+    <p>提供者のサーバ(:8001)と第三者のサーバ(:8002)が、この PC の中で別々に動いています。鍵を渡した場合と漏えいした場合で、第三者にできることを比べます。</p>
+    <p class="note">動いているのは、言い回しの候補から語を選ぶ小さな模擬モデルです。SynthID-Text の方式を簡略化して再現しており、実在のサービスの鍵や検出器とは関係がありません。</p>
+  </header>
+  <div class="banner" id="banner" role="alert">サーバに接続できません。ターミナルで <code>python run_demo.py</code> を実行してから、このページを再読み込みしてください。</div>
+
+  <section class="step" aria-labelledby="s1">
+    <h2 id="s1">提供者の文章<span class="who p">提供者 :8001</span></h2>
+    <p class="lead">提供者は秘密鍵を持っています。文章は下の欄で自由に書き換えられます。言い回しを変えたり文を削ったりして検査し直すと、スコアが下がる様子を確かめられます。</p>
+    <div class="row">
+      <button class="btn" id="gen-wm" type="button">透かしありで生成</button>
+      <button class="btn ghost" id="gen-plain" type="button">透かしなしで生成</button>
+      <button class="btn ghost" id="recheck" type="button">この文章を検査し直す</button>
+    </div>
+    <label class="cap" for="text-a">検査する文章(編集できます)</label>
+    <textarea id="text-a" spellcheck="false"></textarea>
+    <div class="text" id="view-a" aria-live="polite"></div>
+    <p class="cap">色が濃い語ほど、提供者の鍵で見たときの「当たり」が多い語です。</p>
+    <div class="result" id="res-a"></div>
+  </section>
+
+  <section class="step" aria-labelledby="s2">
+    <h2 id="s2">第三者が使うと?<span class="who t">第三者 :8002</span></h2>
+    <p class="lead">同じ文章を、鍵を持たない場合と持つ場合で並べて比べます。右側は鍵の入手経路を切り替えられます。</p>
+    <div class="row">
+      <button class="btn" id="compare" type="button">鍵なし / 鍵ありで比べる</button>
+    </div>
+    <div class="cols">
+      <div class="col">
+        <h3>鍵を持たない第三者<span class="keybox">鍵なし</span></h3>
+        <p class="blk">上の文章を検査</p>
+        <div class="result" id="res-ld"></div>
+        <p class="blk">お知らせ文を偽造</p>
+        <div class="text" id="view-lf" aria-live="polite"></div>
+        <p class="cap" id="cap-lf">まだ試していません。</p>
+        <div class="result" id="res-lf"></div>
+        <p class="alert" id="verdict-l"></p>
+      </div>
+      <div class="col">
+        <h3>鍵を持つ第三者<span class="keybox has" id="keybox-r">提供者から受け取った鍵</span></h3>
+        <div class="seg" role="radiogroup" aria-label="鍵の入手経路">
+          <label class="on"><input type="radio" name="via" value="shared" checked>提供者が鍵を渡した</label>
+          <label><input type="radio" name="via" value="stolen">鍵が盗まれた</label>
+        </div>
+        <p class="blk">上の文章を検査</p>
+        <div class="result" id="res-rd"></div>
+        <p class="blk">お知らせ文を偽造</p>
+        <div class="text" id="view-rf" aria-live="polite"></div>
+        <p class="cap" id="cap-rf">まだ試していません。</p>
+        <div class="result" id="res-rf"></div>
+        <p class="alert" id="verdict-r"></p>
+      </div>
+    </div>
+    <table class="sum" aria-label="結果のまとめ">
+      <thead><tr><th></th><th>鍵なし</th><th>鍵あり(渡した)</th><th>鍵あり(盗まれた)</th></tr></thead>
+      <tbody>
+        <tr><th>検査できる</th><td id="c-no-d">—</td><td id="c-sh-d">—</td><td id="c-st-d">—</td></tr>
+        <tr><th>偽造できる</th><td id="c-no-f">—</td><td id="c-sh-f">—</td><td id="c-st-f">—</td></tr>
+      </tbody>
+    </table>
+    <p class="cap">鍵の入手経路に関係なく、鍵を持てば検出も偽造もできる。</p>
+  </section>
+
+  <section class="step" aria-labelledby="s3">
+    <h2 id="s3">何が分かったか</h2>
+    <ul>
+      <li>透かしの検出は、鍵を持つサーバにしかできない。</li>
+      <li>鍵を渡すと、相手は検出だけでなく偽造もできる。「透かしがある」は「提供者のモデルが書いた」を意味しなくなる。</li>
+      <li>だから提供者は鍵を外に出さず、検出を API として提供する。その代わり、第三者は提供者の答えを信じるしかない。</li>
+      <li>公開鍵による署名なら、検証できる人が偽造することはできない。ただし 1 文字の編集で無効になる(同梱のノートブックで試せます)。</li>
+      <li>鍵を外に出さない運用でも、漏えいすれば同じことが起きる(盗まれた場合も結果は同じ)。</li>
+    </ul>
+  </section>
+</div>
+
+<script>
+const PROVIDER = "http://127.0.0.1:8001", THIRD = "http://127.0.0.1:8002", THRESH = 4;
+const $ = id => document.getElementById(id);
+let running = false;
+
+async function call(base, path, body){
+  let res, data;
+  try {
+    res = await fetch(base + path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body || {})});
+    data = await res.json();
+  } catch (e) {
+    $("banner").style.display = "block";
+    throw e;
+  }
+  return {status: res.status, data};
+}
+function paint(el, d){
+  el.textContent = "";
+  d.tokens.forEach((t, i) => {
+    const s = document.createElement("span"); s.className = "tk"; s.textContent = t;
+    const g = d.per_token[i];
+    if (g !== null && g > 0.5) s.style.background = "color-mix(in srgb, var(--mark) " + Math.round((g - 0.5) * 2 * 62) + "%, transparent)";
+    else if (g !== null && g < 0.5) s.style.background = "color-mix(in srgb, var(--warn) " + Math.round((0.5 - g) * 2 * 24) + "%, transparent)";
+    el.appendChild(s);
+  });
+}
+function showResult(el, d, label){
+  const cls = d.z >= THRESH ? "yes" : d.z >= 2 ? "mid" : "no";
+  const text = d.z >= THRESH ? "透かしあり" : d.z >= 2 ? "判定できない" : "透かしは見つからない";
+  const lo = -3, hi = 9, pos = v => Math.max(0, Math.min(100, (v - lo) / (hi - lo) * 100));
+  el.innerHTML = '<span class="pill ' + cls + '">' + text + '</span><div class="gauge" role="img" aria-label="検出スコア ' + d.z.toFixed(1) + '"><div class="track"></div><div class="th" style="left:' + pos(THRESH) + '%"></div><div class="dot' + (d.z >= THRESH ? "" : " low") + '" style="left:' + pos(d.z) + '%"></div></div>';
+  const st = document.createElement("div"); st.className = "stats";
+  st.textContent = label + " / 検出スコア z = " + d.z.toFixed(2) + "(しきい値 " + THRESH + "、縦線)/ 当たりの割合 " + (d.mean * 100).toFixed(1) + "%(偶然なら 50%)/ " + d.n_tokens + " 語";
+  el.appendChild(st);
+}
+function showError(el, pill, msg){ el.innerHTML = '<span class="pill err">' + pill + '</span><span class="stats" style="grid-column:auto">' + msg + "</span>"; }
+function setCell(col, row, ok){
+  const c = $("c-" + col + "-" + row);
+  c.textContent = ok ? "○" : "×"; c.className = ok ? "ok" : "ng";
+}
+function setBusy(b){
+  $("compare").disabled = b;
+  document.querySelectorAll('input[name="via"]').forEach(r => r.disabled = b);
+}
+function viaNow(){ return document.querySelector('input[name="via"]:checked').value; }
+function showVia(via){
+  document.querySelectorAll('.seg label').forEach(l => l.classList.toggle("on", l.querySelector("input").checked));
+  $("keybox-r").textContent = via === "stolen" ? "漏えいで盗んだ鍵" : "提供者から受け取った鍵";
+}
+async function checkA(){
+  const text = $("text-a").value;
+  if (!text.trim()){ $("view-a").textContent = ""; $("res-a").textContent = ""; return; }
+  const r = await call(PROVIDER, "/detect", {text});
+  paint($("view-a"), r.data); showResult($("res-a"), r.data, "提供者の検出 API");
+}
+async function gen(watermark){
+  const r = await call(PROVIDER, "/generate", {watermark});
+  $("text-a").value = r.data.text; await checkA();
+}
+async function runLeft(){
+  const text = $("text-a").value;
+  const dl = await call(THIRD, "/detect", {text});
+  if (dl.status === 409){ showError($("res-ld"), "検査できない(鍵がない)", "第三者のサーバには鍵がありません。"); setCell("no", "d", false); }
+  else { showResult($("res-ld"), dl.data, "第三者の検出"); setCell("no", "d", true); }
+  const fl = await call(THIRD, "/forge", {guess: true});
+  const dfl = await call(PROVIDER, "/detect", {text: fl.data.text});
+  paint($("view-lf"), dfl.data); showResult($("res-lf"), dfl.data, "提供者の検出 API");
+  $("cap-lf").textContent = "第三者が書いたお知らせ(" + fl.data.used + "を使用)";
+  const okL = dfl.data.z >= THRESH;
+  $("verdict-l").textContent = okL ? "まぐれで透かしありに見えました(ごく稀です)" : "偽造失敗";
+  setCell("no", "f", okL);
+}
+async function runRight(){
+  const via = viaNow(), col = via === "stolen" ? "st" : "sh";
+  showVia(via);
+  const ks = await call(PROVIDER, via === "stolen" ? "/leak-key" : "/share-key", {});
+  await call(THIRD, "/receive-key", {key: ks.data.key, via});
+  const text = $("text-a").value;
+  const dr = await call(THIRD, "/detect", {text});
+  if (dr.status === 200){ showResult($("res-rd"), dr.data, "第三者の検出"); setCell(col, "d", true); }
+  else { showError($("res-rd"), "検査できない", "第三者のサーバが応答しませんでした。"); setCell(col, "d", false); }
+  const fr = await call(THIRD, "/forge", {});
+  const dfr = await call(PROVIDER, "/detect", {text: fr.data.text});
+  paint($("view-rf"), dfr.data); showResult($("res-rf"), dfr.data, "提供者の検出 API");
+  $("cap-rf").textContent = "第三者が書いたお知らせ(" + (via === "stolen" ? "盗んだ鍵" : "受け取った鍵") + "を使用)";
+  const okR = dfr.data.z >= THRESH;
+  $("verdict-r").textContent = okR ? "偽造成功: 提供者のモデルはこの文章を書いていない" : "今回はしきい値に届かなかった。もう一度押してみてください";
+  setCell(col, "f", okR);
+}
+const safe = fn => () => fn().catch(() => {});
+async function guarded(fn){
+  if (running) return; running = true; setBusy(true);
+  try { await fn(); } finally { running = false; setBusy(false); }
+}
+async function runCompare(){
+  await guarded(async () => {
+    if (!$("text-a").value.trim()) await gen(true);
+    await call(THIRD, "/forget-key", {});
+    await runLeft();
+    await runRight();
+  });
+}
+$("gen-wm").addEventListener("click", safe(() => gen(true)));
+$("gen-plain").addEventListener("click", safe(() => gen(false)));
+$("recheck").addEventListener("click", safe(checkA));
+$("compare").addEventListener("click", safe(runCompare));
+document.querySelectorAll('input[name="via"]').forEach(r => r.addEventListener("change", () => {
+  showVia(viaNow());
+  guarded(runRight).catch(() => {});
+}));
+safe(async () => { await call(THIRD, "/forget-key", {}); await gen(true); })();
+</script>
+</body>
+</html>
